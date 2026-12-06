@@ -52,7 +52,7 @@ let package = Package(
                 .headerSearchPath("vendor/include"),
                 .headerSearchPath("vendor/src"),
                 .headerSearchPath("vendor/md4c"),
-                .unsafeFlags(["-std=c++17", "-w"])
+                .unsafeFlags(["-w"])
             ]
         ),
         .executableTarget(
@@ -66,5 +66,6 @@ let package = Package(
                 .linkedLibrary("c++")
             ]
         )
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )
