@@ -167,6 +167,44 @@ struct LayoutDocument {
     let fullPlainText: String
 }
 
+private final class ScaledImageAttachmentCell: NSTextAttachmentCell {
+    private let drawSize: CGSize
+
+    init(image: NSImage, size: CGSize) {
+        self.drawSize = size
+        super.init(imageCell: image)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func cellSize() -> NSSize {
+        drawSize
+    }
+
+    override func cellBaselineOffset() -> NSPoint {
+        .zero
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        guard let image else { return }
+        image.draw(
+            in: cellFrame,
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1.0,
+            respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.high]
+        )
+    }
+}
+
+private final class ImageCache {
+    var storage: [String: NSImage?] = [:]
+}
+
 final class MarkdownLayoutEngine {
     static func layout(
         document: ParsedMarkdownDocument,
@@ -211,6 +249,7 @@ final class MarkdownLayoutEngine {
         var headingOffsets: [CGFloat] = []
         var searchableBlocks: [(Int, TextBlockBox)] = []
         var plainParts: [String] = []
+        private let imageCache = ImageCache()
 
         var bodySize: CGFloat { 15.5 * zoom }
         var bodyFont: NSFont { NSFont.systemFont(ofSize: bodySize, weight: .regular) }
@@ -261,7 +300,7 @@ final class MarkdownLayoutEngine {
                 let slug = node.title.isEmpty ? ParsedMarkdownDocument.slugify(node.plainText) : node.title
                 if !slug.isEmpty { anchorOffsets[slug] = headingY }
 
-                let attr = renderInlines(node.children, baseFont: font, color: theme.inkStrong)
+                let attr = renderInlines(node.children, baseFont: font, color: theme.inkStrong, maxImageWidth: w)
                 let box = TextBlockBox(attributedString: attr, width: w, origin: CGPoint(x: x, y: y))
                 let sepY: CGFloat? = (lvl <= 2) ? (box.frame.maxY + 7 * zoom) : nil
                 appendTextItem(box, separatorY: sepY)
@@ -285,7 +324,7 @@ final class MarkdownLayoutEngine {
                     }
                     return
                 }
-                let attr = renderInlines(node.children, baseFont: bodyFont, color: quoteDepth > 0 && alertKind == 0 ? theme.inkSoft : theme.ink)
+                let attr = renderInlines(node.children, baseFont: bodyFont, color: quoteDepth > 0 && alertKind == 0 ? theme.inkSoft : theme.ink, maxImageWidth: w)
                 let box = TextBlockBox(attributedString: attr, width: w, origin: CGPoint(x: x, y: y))
                 appendTextItem(box)
                 y = box.frame.maxY + 12 * zoom
@@ -398,7 +437,7 @@ final class MarkdownLayoutEngine {
                         layoutBlock(child, indent: indent, quoteDepth: quoteDepth, alertKind: alertKind)
                     }
                 } else if !node.resolvedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let attr = renderInlines([node], baseFont: bodyFont, color: quoteDepth > 0 && alertKind == 0 ? theme.inkSoft : theme.ink)
+                    let attr = renderInlines([node], baseFont: bodyFont, color: quoteDepth > 0 && alertKind == 0 ? theme.inkSoft : theme.ink, maxImageWidth: w)
                     let box = TextBlockBox(attributedString: attr, width: w, origin: CGPoint(x: x, y: y))
                     appendTextItem(box)
                     y = box.frame.maxY + 8 * zoom
@@ -445,7 +484,7 @@ final class MarkdownLayoutEngine {
             placedMarker: inout Bool
         ) {
             guard !inlineRun.isEmpty else { return }
-            let attr = renderInlines(inlineRun, baseFont: bodyFont, color: textColor)
+            let attr = renderInlines(inlineRun, baseFont: bodyFont, color: textColor, maxImageWidth: w)
             inlineRun.removeAll()
             let box = TextBlockBox(attributedString: attr, width: w, origin: CGPoint(x: columnX + contentIndent, y: y))
             let idx = items.count
@@ -476,7 +515,7 @@ final class MarkdownLayoutEngine {
                 } else {
                     flushListInlineRun(&inlineRun, item: item, ordered: ordered, number: number, markerIndent: markerIndent, contentIndent: contentIndent, width: w, textColor: textColor, placedMarker: &placedMarker)
                     if child.type == .paragraph {
-                        let attr = renderInlines(child.children, baseFont: bodyFont, color: textColor)
+                        let attr = renderInlines(child.children, baseFont: bodyFont, color: textColor, maxImageWidth: w)
                         let box = TextBlockBox(attributedString: attr, width: w, origin: CGPoint(x: columnX + contentIndent, y: y))
                         let idx = items.count
                         if !placedMarker {
@@ -523,7 +562,7 @@ final class MarkdownLayoutEngine {
                 for cIdx in 0..<min(cols, cells.count) {
                     let cell = cells[cIdx]
                     let font = (isHeaderRow || cell.isHeader) ? boldFont : bodyFont
-                    let attr = renderInlines(cell.children, baseFont: font, color: theme.ink)
+                    let attr = renderInlines(cell.children, baseFont: font, color: theme.ink, maxImageWidth: width * 0.65)
                     let singleLineW = ceil(attr.size().width) + padX * 2 + 4
                     intrinsic[cIdx] = max(intrinsic[cIdx], min(width * 0.65, singleLineW))
                 }
@@ -569,7 +608,7 @@ final class MarkdownLayoutEngine {
                         let font = isHeader ? boldFont : bodyFont
                         let color = isHeader ? theme.inkStrong : theme.ink
                         let align: NSTextAlignment = cell.align == 2 ? .center : (cell.align == 3 ? .right : .left)
-                        let attr = renderInlines(cell.children, baseFont: font, color: color, alignment: align)
+                        let attr = renderInlines(cell.children, baseFont: font, color: color, alignment: align, maxImageWidth: max(30, cw - padX * 2))
                         let box = TextBlockBox(attributedString: attr, width: max(30, cw - padX * 2), origin: CGPoint(x: cellX + padX, y: curY + padY))
                         maxH = max(maxH, box.frame.height)
                         rowBoxes.append((box, isHeader, cellX, cw))
@@ -594,18 +633,48 @@ final class MarkdownLayoutEngine {
             y = tableFrame.maxY + 14 * zoom
         }
 
-        mutating func layoutImage(_ node: ASTNode, x: CGFloat, width: CGFloat) {
-            guard !node.url.isEmpty else { return }
-            var resolvedURL: URL?
-            if node.url.hasPrefix("http://") || node.url.hasPrefix("https://") {
-                resolvedURL = nil
-            } else if node.url.hasPrefix("/") {
-                resolvedURL = URL(fileURLWithPath: node.url)
-            } else if let baseDir = baseURL?.deletingLastPathComponent() {
-                resolvedURL = baseDir.appendingPathComponent(node.url)
+        func loadLocalImage(urlString: String) -> NSImage? {
+            let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let lower = trimmed.lowercased()
+            if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("data:") {
+                return nil
+            }
+            if let cached = imageCache.storage[trimmed] {
+                return cached
             }
 
-            if let url = resolvedURL, let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 {
+            let decoded = trimmed.removingPercentEncoding ?? trimmed
+            var candidates: [URL] = []
+
+            if lower.hasPrefix("file://"), let fileURL = URL(string: trimmed) {
+                candidates.append(fileURL)
+            } else if trimmed.hasPrefix("/") {
+                candidates.append(URL(fileURLWithPath: trimmed))
+                if decoded != trimmed {
+                    candidates.append(URL(fileURLWithPath: decoded))
+                }
+            } else if let baseDir = baseURL?.deletingLastPathComponent() {
+                candidates.append(baseDir.appendingPathComponent(trimmed))
+                if decoded != trimmed {
+                    candidates.append(baseDir.appendingPathComponent(decoded))
+                }
+            }
+
+            var loaded: NSImage?
+            for url in candidates {
+                if let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 {
+                    loaded = img
+                    break
+                }
+            }
+            imageCache.storage[trimmed] = loaded
+            return loaded
+        }
+
+        mutating func layoutImage(_ node: ASTNode, x: CGFloat, width: CGFloat) {
+            guard !node.url.isEmpty else { return }
+            if let img = loadLocalImage(urlString: node.url) {
                 let scale = min(1.0, width / img.size.width)
                 let drawSize = CGSize(width: img.size.width * scale, height: img.size.height * scale)
                 let frame = CGRect(x: x, y: y, width: drawSize.width, height: drawSize.height)
@@ -695,7 +764,7 @@ final class MarkdownLayoutEngine {
             plainParts.append(box.storage.string)
         }
 
-        func renderInlines(_ nodes: [ASTNode], baseFont: NSFont, color: NSColor, alignment: NSTextAlignment = .left) -> NSAttributedString {
+        func renderInlines(_ nodes: [ASTNode], baseFont: NSFont, color: NSColor, alignment: NSTextAlignment = .left, maxImageWidth: CGFloat? = nil) -> NSAttributedString {
             let result = NSMutableAttributedString()
             let para = NSMutableParagraphStyle()
             para.lineSpacing = 4.5 * zoom
@@ -705,13 +774,14 @@ final class MarkdownLayoutEngine {
                 .foregroundColor: color,
                 .paragraphStyle: para
             ]
+            let imgMaxW = maxImageWidth ?? columnWidth
             for child in nodes {
-                appendInline(child, to: result, attrs: baseAttrs, baseFont: baseFont)
+                appendInline(child, to: result, attrs: baseAttrs, baseFont: baseFont, maxImageWidth: imgMaxW)
             }
             return result
         }
 
-        func appendInline(_ node: ASTNode, to out: NSMutableAttributedString, attrs: [NSAttributedString.Key: Any], baseFont: NSFont) {
+        func appendInline(_ node: ASTNode, to out: NSMutableAttributedString, attrs: [NSAttributedString.Key: Any], baseFont: NSFont, maxImageWidth: CGFloat) {
             let currentFont = (attrs[.font] as? NSFont) ?? baseFont
             switch node.type {
             case .text:
@@ -741,6 +811,26 @@ final class MarkdownLayoutEngine {
                     a[.foregroundColor] = theme.accent
                     out.append(NSAttributedString(string: mathText, attributes: a))
                 }
+            case .image:
+                if let img = loadLocalImage(urlString: node.url) {
+                    let availW = max(24, maxImageWidth)
+                    let scale = min(1.0, availW / img.size.width)
+                    let drawSize = CGSize(width: floor(img.size.width * scale), height: floor(img.size.height * scale))
+                    let att = NSTextAttachment()
+                    att.attachmentCell = ScaledImageAttachmentCell(image: img, size: drawSize)
+                    let attStr = NSMutableAttributedString(attachment: att)
+                    var imgAttrs = attrs
+                    imgAttrs.removeValue(forKey: .underlineStyle)
+                    imgAttrs.removeValue(forKey: .strikethroughStyle)
+                    imgAttrs.removeValue(forKey: .backgroundColor)
+                    attStr.addAttributes(imgAttrs, range: NSRange(location: 0, length: attStr.length))
+                    out.append(attStr)
+                } else {
+                    var a = attrs
+                    a[.foregroundColor] = theme.inkSoft
+                    let label = "🖼 \(node.plainText.isEmpty ? node.url : node.plainText)"
+                    out.append(NSAttributedString(string: label, attributes: a))
+                }
             case .strong:
                 var a = attrs
                 let converted = NSFontManager.shared.convert(currentFont, toHaveTrait: .boldFontMask)
@@ -749,40 +839,40 @@ final class MarkdownLayoutEngine {
                 } else {
                     a[.font] = converted
                 }
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .emphasis:
                 var a = attrs
                 a[.font] = NSFontManager.shared.convert(currentFont, toHaveTrait: .italicFontMask)
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .strikethrough:
                 var a = attrs
                 a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .underline:
                 var a = attrs
                 a[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .highlight:
                 var a = attrs
                 a[.backgroundColor] = theme.highlightBackground
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .superscript:
                 var a = attrs
                 a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.72)
                 a[.baselineOffset] = currentFont.pointSize * 0.35
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .subscript:
                 var a = attrs
                 a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.72)
                 a[.baselineOffset] = -currentFont.pointSize * 0.2
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .link:
                 var a = attrs
                 a[.foregroundColor] = theme.link
                 a[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 a[.underlineColor] = theme.link.withAlphaComponent(0.45)
                 a[.tintaLinkURL] = node.url
-                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont) }
+                for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .footnoteReference:
                 var a = attrs
                 a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.75, weight: .semibold)
@@ -793,7 +883,7 @@ final class MarkdownLayoutEngine {
                 if node.children.isEmpty && !node.text.isEmpty {
                     out.append(NSAttributedString(string: node.text, attributes: attrs))
                 } else {
-                    for c in node.children { appendInline(c, to: out, attrs: attrs, baseFont: baseFont) }
+                    for c in node.children { appendInline(c, to: out, attrs: attrs, baseFont: baseFont, maxImageWidth: maxImageWidth) }
                 }
             }
         }

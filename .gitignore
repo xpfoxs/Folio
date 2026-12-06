@@ -11,7 +11,7 @@ Folio.app/
 dist/
 .DS_Store
 ._*
-
+/Volumes/WorkSpace/Projects/Rust/ChangeFolderIcon/.gitignore
 # Local Scripts
 push.sh
 
