@@ -1,0 +1,23 @@
+# Swift Package Manager & Xcode
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+xcuserdata/
+
+# macOS App Bundle & OS Metadata
+Folio.app/
+dist/
+.DS_Store
+._*
+
+# Local Scripts
+push.sh
+
+# Editor & IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
