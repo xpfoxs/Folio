@@ -815,7 +815,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         panel.allowedContentTypes = [.pdf]
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try DocumentExporter.exportPDF(document: doc, baseURL: fileURL, theme: theme, to: url)
+                try DocumentExporter.exportPDF(
+                    document: doc,
+                    baseURL: fileURL,
+                    theme: theme,
+                    readingWidth: AppSettings.shared.readingWidth,
+                    to: url
+                )
             } catch {
                 NSAlert(error: error).runModal()
             }

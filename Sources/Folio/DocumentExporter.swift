@@ -3,17 +3,43 @@ import CoreGraphics
 import Foundation
 
 enum DocumentExporter {
-    static func exportPDF(document: ParsedMarkdownDocument, baseURL: URL?, theme: TintaTheme, to url: URL) throws {
+    static func exportPDF(
+        document: ParsedMarkdownDocument,
+        baseURL: URL?,
+        theme: TintaTheme,
+        readingWidth: ReadingWidth = .compact,
+        to url: URL
+    ) throws {
         let pageW: CGFloat = 595.0 // A4 width in pt
         let pageH: CGFloat = 842.0 // A4 height in pt
         var mediaBox = CGRect(x: 0, y: 0, width: pageW, height: pageH)
 
+        let sideMargin: CGFloat
+        let verticalMargin: CGFloat
+        let pdfZoom: CGFloat
+        switch readingWidth {
+        case .compact:
+            sideMargin = 64
+            verticalMargin = 40
+            pdfZoom = 0.84
+        case .medium:
+            sideMargin = 36
+            verticalMargin = 32
+            pdfZoom = 0.78
+        case .full:
+            sideMargin = 16
+            verticalMargin = 20
+            pdfZoom = 0.72
+        }
+
         let laid = MarkdownLayoutEngine.layout(
             document: document,
             baseURL: baseURL,
-            viewportWidth: pageW - 24,
-            zoom: 0.88,
-            theme: theme
+            viewportWidth: pageW,
+            zoom: pdfZoom,
+            theme: theme,
+            readingWidth: readingWidth,
+            horizontalMarginOverride: sideMargin
         )
 
         guard let consumer = CGDataConsumer(url: url as CFURL),
@@ -24,8 +50,8 @@ enum DocumentExporter {
         let canvas = MarkdownCanvasView(frame: CGRect(x: 0, y: 0, width: pageW, height: laid.totalHeight))
         canvas.theme = theme
 
-        let topMargin: CGFloat = 36
-        let bottomMargin: CGFloat = 36
+        let topMargin: CGFloat = verticalMargin
+        let bottomMargin: CGFloat = verticalMargin
         let usableH = pageH - topMargin - bottomMargin
 
         var yOffset: CGFloat = 0
@@ -44,7 +70,7 @@ enum DocumentExporter {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = nsCtx
 
-            cg.translateBy(x: 12, y: pageH - topMargin)
+            cg.translateBy(x: 0, y: pageH - topMargin)
             cg.scaleBy(x: 1, y: -1)
 
             let sliceRect = CGRect(x: 0, y: yOffset, width: pageW, height: usableH)

@@ -212,16 +212,21 @@ final class MarkdownLayoutEngine {
         viewportWidth: CGFloat,
         zoom: CGFloat,
         theme: TintaTheme,
-        readingWidth: ReadingWidth = .compact
+        readingWidth: ReadingWidth = .compact,
+        horizontalMarginOverride: CGFloat? = nil
     ) -> LayoutDocument {
         let horizontalMargin: CGFloat
-        switch readingWidth {
-        case .compact:
-            horizontalMargin = max(32, (viewportWidth - min(820 * zoom, viewportWidth - 64)) * 0.5)
-        case .medium:
-            horizontalMargin = max(32, (viewportWidth - min(1080 * zoom, viewportWidth - 64)) * 0.5)
-        case .full:
-            horizontalMargin = 36
+        if let horizontalMarginOverride {
+            horizontalMargin = max(0, horizontalMarginOverride)
+        } else {
+            switch readingWidth {
+            case .compact:
+                horizontalMargin = max(32, (viewportWidth - min(820 * zoom, viewportWidth - 64)) * 0.5)
+            case .medium:
+                horizontalMargin = max(32, (viewportWidth - min(1080 * zoom, viewportWidth - 64)) * 0.5)
+            case .full:
+                horizontalMargin = 36
+            }
         }
         let columnWidth = max(280, viewportWidth - horizontalMargin * 2)
 

@@ -100,7 +100,13 @@ if let idx = CommandLine.arguments.firstIndex(of: "--self-test") {
 
     // Export vector PDF & HTML self-test
     let pdfURL = URL(fileURLWithPath: "/tmp/tintamac_selftest.pdf")
-    try? DocumentExporter.exportPDF(document: parsed, baseURL: baseURL, theme: theme, to: pdfURL)
+    try? DocumentExporter.exportPDF(
+        document: parsed,
+        baseURL: baseURL,
+        theme: theme,
+        readingWidth: AppSettings.shared.readingWidth,
+        to: pdfURL
+    )
 
     let html = DocumentExporter.exportHTML(document: parsed, theme: theme, title: "SelfTest")
     try? html.write(to: URL(fileURLWithPath: "/tmp/tintamac_selftest.html"), atomically: true, encoding: .utf8)
