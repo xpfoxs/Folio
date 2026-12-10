@@ -213,7 +213,8 @@ final class MarkdownLayoutEngine {
         zoom: CGFloat,
         theme: TintaTheme,
         readingWidth: ReadingWidth = .compact,
-        horizontalMarginOverride: CGFloat? = nil
+        horizontalMarginOverride: CGFloat? = nil,
+        fontFamily: String = ""
     ) -> LayoutDocument {
         let horizontalMargin: CGFloat
         if let horizontalMarginOverride {
@@ -235,7 +236,8 @@ final class MarkdownLayoutEngine {
             columnX: horizontalMargin,
             columnWidth: columnWidth,
             zoom: zoom,
-            theme: theme
+            theme: theme,
+            fontFamily: fontFamily
         )
         builder.build(root: document.root)
         return builder.finish(originalHeadings: document.headings)
@@ -247,6 +249,7 @@ final class MarkdownLayoutEngine {
         let columnWidth: CGFloat
         let zoom: CGFloat
         let theme: TintaTheme
+        let fontFamily: String
 
         var y: CGFloat = 36
         var items: [LaidOutItem] = []
@@ -257,9 +260,40 @@ final class MarkdownLayoutEngine {
         private let imageCache = ImageCache()
 
         var bodySize: CGFloat { 15.5 * zoom }
-        var bodyFont: NSFont { NSFont.systemFont(ofSize: bodySize, weight: .regular) }
-        var boldFont: NSFont { NSFont.systemFont(ofSize: bodySize, weight: .semibold) }
+        var bodyFont: NSFont { readingFont(size: bodySize, weight: .regular) }
+        var boldFont: NSFont { readingFont(size: bodySize, weight: .semibold) }
         var monoFont: NSFont { NSFont.monospacedSystemFont(ofSize: 13.5 * zoom, weight: .regular) }
+
+        func readingFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+            let trimmed = fontFamily.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                return NSFont.systemFont(ofSize: size, weight: weight)
+            }
+            if weight.rawValue >= NSFont.Weight.semibold.rawValue {
+                let targetWeight = (weight == .bold) ? 9 : 8
+                if let f = NSFontManager.shared.font(withFamily: trimmed, traits: .boldFontMask, weight: targetWeight, size: size) {
+                    return f
+                }
+            } else if weight == .medium {
+                if let f = NSFontManager.shared.font(withFamily: trimmed, traits: [], weight: 6, size: size) {
+                    return f
+                }
+            }
+            if let base = NSFontManager.shared.font(withFamily: trimmed, traits: [], weight: 5, size: size) {
+                if weight.rawValue >= NSFont.Weight.semibold.rawValue {
+                    return NSFontManager.shared.convert(base, toHaveTrait: .boldFontMask)
+                }
+                return base
+            }
+            let desc = NSFontDescriptor(fontAttributes: [.family: trimmed])
+            if let f = NSFont(descriptor: desc, size: size) {
+                if weight.rawValue >= NSFont.Weight.semibold.rawValue {
+                    return NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask)
+                }
+                return f
+            }
+            return NSFont.systemFont(ofSize: size, weight: weight)
+        }
 
         mutating func build(root: ASTNode) {
             for child in root.children {
@@ -296,7 +330,7 @@ final class MarkdownLayoutEngine {
                 let sizes: [CGFloat] = [30, 23, 19, 16.5, 15, 13.5]
                 let lvl = max(1, min(6, node.level))
                 let fontSize = sizes[lvl - 1] * zoom
-                let font = NSFont.systemFont(ofSize: fontSize, weight: lvl == 1 ? .bold : .semibold)
+                let font = readingFont(size: fontSize, weight: lvl == 1 ? .bold : .semibold)
                 if !items.isEmpty {
                     y += (lvl == 1 ? 22 : (lvl == 2 ? 18 : 14)) * zoom
                 }
@@ -340,7 +374,7 @@ final class MarkdownLayoutEngine {
                 if node.alertKind > 0 {
                     let (label, color) = alertStyle(node.alertKind)
                     let titleAttr = NSAttributedString(string: label, attributes: [
-                        .font: NSFont.systemFont(ofSize: 13.5 * zoom, weight: .bold),
+                        .font: readingFont(size: 13.5 * zoom, weight: .bold),
                         .foregroundColor: color
                     ])
                     y += 8 * zoom
@@ -471,7 +505,7 @@ final class MarkdownLayoutEngine {
                 return (nil, (cbRect, item.taskChecked))
             } else {
                 let marker = ordered ? "\(number)." : "•"
-                let mFont = NSFont.systemFont(ofSize: bodySize, weight: ordered ? .medium : .bold)
+                let mFont = readingFont(size: bodySize, weight: ordered ? .medium : .bold)
                 let mPt = CGPoint(x: columnX + markerIndent, y: y)
                 return ((marker, mPt, mFont, theme.inkSoft), nil)
             }
@@ -704,11 +738,11 @@ final class MarkdownLayoutEngine {
 
             for prop in node.properties {
                 let kAttr = NSAttributedString(string: prop.key, attributes: [
-                    .font: NSFont.systemFont(ofSize: 12.5 * zoom, weight: .semibold),
+                    .font: readingFont(size: 12.5 * zoom, weight: .semibold),
                     .foregroundColor: theme.inkSoft
                 ])
                 let vAttr = NSAttributedString(string: prop.value, attributes: [
-                    .font: NSFont.systemFont(ofSize: 12.5 * zoom, weight: .regular),
+                    .font: readingFont(size: 12.5 * zoom, weight: .regular),
                     .foregroundColor: theme.ink
                 ])
                 let kBox = TextBlockBox(attributedString: kAttr, width: keyW, origin: CGPoint(x: x + pad, y: curY))
@@ -840,7 +874,7 @@ final class MarkdownLayoutEngine {
                 var a = attrs
                 let converted = NSFontManager.shared.convert(currentFont, toHaveTrait: .boldFontMask)
                 if converted == currentFont {
-                    a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize, weight: .semibold)
+                    a[.font] = readingFont(size: currentFont.pointSize, weight: .semibold)
                 } else {
                     a[.font] = converted
                 }
@@ -863,12 +897,12 @@ final class MarkdownLayoutEngine {
                 for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .superscript:
                 var a = attrs
-                a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.72)
+                a[.font] = readingFont(size: currentFont.pointSize * 0.72)
                 a[.baselineOffset] = currentFont.pointSize * 0.35
                 for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .subscript:
                 var a = attrs
-                a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.72)
+                a[.font] = readingFont(size: currentFont.pointSize * 0.72)
                 a[.baselineOffset] = -currentFont.pointSize * 0.2
                 for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .link:
@@ -880,7 +914,7 @@ final class MarkdownLayoutEngine {
                 for c in node.children { appendInline(c, to: out, attrs: a, baseFont: baseFont, maxImageWidth: maxImageWidth) }
             case .footnoteReference:
                 var a = attrs
-                a[.font] = NSFont.systemFont(ofSize: currentFont.pointSize * 0.75, weight: .semibold)
+                a[.font] = readingFont(size: currentFont.pointSize * 0.75, weight: .semibold)
                 a[.foregroundColor] = theme.link
                 a[.baselineOffset] = currentFont.pointSize * 0.3
                 out.append(NSAttributedString(string: "[\(node.text)]", attributes: a))

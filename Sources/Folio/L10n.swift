@@ -50,6 +50,19 @@ enum L10n {
     static var zoomOut: String { t("缩小", "Zoom Out") }
     static var actualSize: String { t("实际大小", "Actual Size") }
     static var readingWidth: String { t("阅读宽度", "Reading Width") }
+    static var readingFont: String { t("字体", "Font") }
+    static var fontSystemDefault: String { t("系统默认", "System Default") }
+    static var filterFonts: String { t("搜索字体…", "Search fonts…") }
+    static var noMatchingFonts: String { t("无匹配字体", "No matching fonts") }
+    static var fontTabChinese: String { t("中文", "CJK") }
+    static var fontTabFavorites: String { t("收藏", "Favorites") }
+    static var fontTabAll: String { t("全部", "All") }
+    static var fontSectionRecent: String { t("最近使用", "Recent") }
+    static var fontSectionChinese: String { t("中文字体", "CJK Fonts") }
+    static var fontSectionAll: String { t("全部字体", "All Fonts") }
+    static var fontNoFavorites: String { t("暂无收藏字体\n点击字体右侧星标即可收藏", "No favorite fonts yet\nClick the star next to a font to pin it") }
+    static var fontChooseMenu: String { t("选择字体…", "Choose Font…") }
+    static var fontPreviewSample: String { t("天地玄黄 · Quick Brown Fox 123", "Quick Brown Fox · 天地玄黄 123") }
     static var widthCompact: String { t("紧凑", "Compact") }
     static var widthMedium: String { t("适中", "Medium") }
     static var widthFull: String { t("铺满", "Full Width") }

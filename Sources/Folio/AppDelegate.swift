@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var currentTheme: TintaTheme = ThemeRegistry.shared.theme(named: AppSettings.shared.themeId)
     private var themeMenuItems: [NSMenuItem] = []
     private var widthMenuItems: [NSMenuItem] = []
+    private var fontMenu: NSMenu?
     private var langMenuItems: [NSMenuItem] = []
     private var recentMenu: NSMenu?
 
@@ -141,6 +142,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applyFontFamily(_ family: String) {
+        AppSettings.shared.fontFamily = family
+        if !family.isEmpty {
+            AppSettings.shared.addRecentFont(family)
+        }
+        rebuildFontMenu()
+        for wc in controllers {
+            wc.applyFontFamily()
+        }
+    }
+
+    func refreshFontMenu() {
+        rebuildFontMenu()
+    }
+
     func refreshRecentFiles() {
         rebuildRecentMenu()
         for wc in controllers {
@@ -206,6 +222,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let raw = sender.representedObject as? String,
               let mode = ReadingWidth(rawValue: raw) else { return }
         applyReadingWidth(mode)
+    }
+
+    @objc private func selectFont(_ sender: NSMenuItem) {
+        guard let family = sender.representedObject as? String else { return }
+        applyFontFamily(family)
+    }
+
+    private func rebuildFontMenu() {
+        guard let menu = fontMenu else { return }
+        menu.removeAllItems()
+        let currentFont = AppSettings.shared.fontFamily
+
+        let chooseItem = NSMenuItem(
+            title: L10n.fontChooseMenu,
+            action: #selector(DocumentWindowController.showFontPicker(_:)),
+            keyEquivalent: ""
+        )
+        menu.addItem(chooseItem)
+        menu.addItem(.separator())
+
+        let defaultItem = NSMenuItem(title: L10n.fontSystemDefault, action: #selector(selectFont(_:)), keyEquivalent: "")
+        defaultItem.representedObject = ""
+        defaultItem.state = currentFont.isEmpty ? .on : .off
+        menu.addItem(defaultItem)
+
+        let entryMap = Dictionary(uniqueKeysWithValues: FontCatalog.allEntries().map { ($0.family, $0) })
+        var quickFamilies: [String] = []
+        for f in AppSettings.shared.favoriteFonts + AppSettings.shared.recentFonts {
+            if entryMap[f] != nil && !quickFamilies.contains(f) {
+                quickFamilies.append(f)
+            }
+            if quickFamilies.count >= 8 { break }
+        }
+        if !currentFont.isEmpty && entryMap[currentFont] != nil && !quickFamilies.contains(currentFont) {
+            quickFamilies.insert(currentFont, at: 0)
+        }
+
+        for family in quickFamilies {
+            guard let entry = entryMap[family] else { continue }
+            let item = NSMenuItem(title: entry.bilingualName, action: #selector(selectFont(_:)), keyEquivalent: "")
+            item.representedObject = family
+            item.state = (family == currentFont) ? .on : .off
+            item.attributedTitle = FontCatalog.attributedLabel(for: entry, fontSize: 13)
+            menu.addItem(item)
+        }
+
+        let chineseList = FontCatalog.chineseEntries()
+        if !chineseList.isEmpty {
+            menu.addItem(.separator())
+            let cjkRoot = NSMenuItem(title: L10n.fontSectionChinese, action: nil, keyEquivalent: "")
+            let cjkMenu = NSMenu(title: L10n.fontSectionChinese)
+            for entry in chineseList {
+                let item = NSMenuItem(title: entry.bilingualName, action: #selector(selectFont(_:)), keyEquivalent: "")
+                item.representedObject = entry.family
+                item.state = (entry.family == currentFont) ? .on : .off
+                item.attributedTitle = FontCatalog.attributedLabel(for: entry, fontSize: 13)
+                cjkMenu.addItem(item)
+            }
+            cjkRoot.submenu = cjkMenu
+            menu.addItem(cjkRoot)
+        }
     }
 
     @objc private func selectTheme(_ sender: NSMenuItem) {
@@ -357,6 +434,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         widthItem.submenu = widthMenu
         viewMenu.addItem(widthItem)
+
+        let fontItem = NSMenuItem(title: L10n.readingFont, action: nil, keyEquivalent: "")
+        let fMenu = NSMenu(title: L10n.readingFont)
+        fontMenu = fMenu
+        rebuildFontMenu()
+        fontItem.submenu = fMenu
+        viewMenu.addItem(fontItem)
 
         let themeItem = NSMenuItem(title: L10n.theme, action: nil, keyEquivalent: "")
         let themeMenu = NSMenu(title: L10n.theme)

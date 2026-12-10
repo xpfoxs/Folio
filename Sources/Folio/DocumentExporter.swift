@@ -8,6 +8,7 @@ enum DocumentExporter {
         baseURL: URL?,
         theme: TintaTheme,
         readingWidth: ReadingWidth = .compact,
+        fontFamily: String = "",
         to url: URL
     ) throws {
         let pageW: CGFloat = 595.0 // A4 width in pt
@@ -39,7 +40,8 @@ enum DocumentExporter {
             zoom: pdfZoom,
             theme: theme,
             readingWidth: readingWidth,
-            horizontalMarginOverride: sideMargin
+            horizontalMarginOverride: sideMargin,
+            fontFamily: fontFamily
         )
 
         guard let consumer = CGDataConsumer(url: url as CFURL),
@@ -89,7 +91,7 @@ enum DocumentExporter {
         cg.closePDF()
     }
 
-    static func exportHTML(document: ParsedMarkdownDocument, theme: TintaTheme, title: String) -> String {
+    static func exportHTML(document: ParsedMarkdownDocument, theme: TintaTheme, title: String, fontFamily: String = "") -> String {
         let bodyHTML = renderNodeHTML(document.root)
         let bg = theme.pageBackground.hexString
         let fg = theme.ink.hexString
@@ -99,6 +101,14 @@ enum DocumentExporter {
         let surface = theme.surface.hexString
         let border = theme.line.hexString
         let code = theme.code.hexString
+        let trimmedFont = fontFamily.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fontStack: String
+        if trimmedFont.isEmpty {
+            fontStack = #"-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif"#
+        } else {
+            let escapedFont = trimmedFont.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            fontStack = "\"\(escapedFont)\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
+        }
 
         return """
         <!DOCTYPE html>
@@ -108,7 +118,7 @@ enum DocumentExporter {
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>\(escapeHTML(title))</title>
         <style>
-          body { background: \(bg); color: \(fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.65; max-width: 820px; margin: 40px auto; padding: 0 24px; }
+          body { background: \(bg); color: \(fg); font-family: \(fontStack); line-height: 1.65; max-width: 820px; margin: 40px auto; padding: 0 24px; }
           h1, h2, h3, h4, h5, h6 { color: \(strong); }
           h1, h2 { border-bottom: 1px solid \(border); padding-bottom: 8px; }
           a { color: \(link); }

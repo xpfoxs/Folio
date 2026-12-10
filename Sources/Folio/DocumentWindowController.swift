@@ -79,9 +79,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
     private let toolbarTitleLabel = NSTextField(labelWithString: "Folio")
     private let toolbarFontSizeLabel = NSTextField(labelWithString: "16")
     private var toolbarEditItem: NSToolbarItem?
+    private var toolbarFontItem: NSToolbarItem?
+    private var toolbarFontButton: NSButton?
     private var toolbarWidthItem: NSMenuToolbarItem?
     private var toolbarThemeItem: NSMenuToolbarItem?
     private var toolbarExportItem: NSMenuToolbarItem?
+    private let fontPicker = FontPickerPopover()
 
     init(fileURL: URL?, theme: TintaTheme, startInEditMode: Bool = false) {
         self.fileURL = fileURL
@@ -119,6 +122,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
 
         setupUI(for: win)
         setupToolbar(for: win)
+        fontPicker.onSelectFont = { family in
+            AppDelegate.shared?.applyFontFamily(family)
+        }
+        fontPicker.onFavoritesChanged = {
+            AppDelegate.shared?.refreshFontMenu()
+        }
 
         // Restore window size/position AFTER setting contentViewController so AppKit doesn't override it
         if let savedFrame = AppSettings.shared.windowFrameString {
@@ -405,6 +414,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
     }
 
     func applyReadingWidth() {
+        relayout(preserveScroll: true)
+        updateToolbarState()
+    }
+
+    func applyFontFamily() {
         relayout(preserveScroll: true)
         updateToolbarState()
     }
@@ -753,7 +767,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
             viewportWidth: w,
             zoom: zoom,
             theme: theme,
-            readingWidth: AppSettings.shared.readingWidth
+            readingWidth: AppSettings.shared.readingWidth,
+            fontFamily: AppSettings.shared.fontFamily
         )
         canvasView.layoutDocument = laid
         tocSidebar.update(headings: laid.headings, theme: theme, zoom: zoom)
@@ -820,6 +835,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
                     baseURL: fileURL,
                     theme: theme,
                     readingWidth: AppSettings.shared.readingWidth,
+                    fontFamily: AppSettings.shared.fontFamily,
                     to: url
                 )
             } catch {
@@ -835,7 +851,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         panel.nameFieldStringValue = "\(baseName).html"
         panel.allowedContentTypes = [.html]
         if panel.runModal() == .OK, let url = panel.url {
-            let html = DocumentExporter.exportHTML(document: doc, theme: theme, title: baseName)
+            let html = DocumentExporter.exportHTML(
+                document: doc,
+                theme: theme,
+                title: baseName,
+                fontFamily: AppSettings.shared.fontFamily
+            )
             do {
                 try html.write(to: url, atomically: true, encoding: .utf8)
             } catch {
@@ -1063,6 +1084,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         static let saveDoc = NSToolbarItem.Identifier("tinta.saveDoc")
         static let reload = NSToolbarItem.Identifier("tinta.reload")
         static let fontSize = NSToolbarItem.Identifier("tinta.fontSize")
+        static let fontFamily = NSToolbarItem.Identifier("tinta.fontFamily")
         static let width = NSToolbarItem.Identifier("tinta.width")
         static let theme = NSToolbarItem.Identifier("tinta.theme")
         static let export = NSToolbarItem.Identifier("tinta.export")
@@ -1090,6 +1112,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
             ToolbarID.saveDoc,
             ToolbarID.reload,
             ToolbarID.fontSize,
+            ToolbarID.fontFamily,
             ToolbarID.width,
             ToolbarID.theme,
             ToolbarID.export
@@ -1231,6 +1254,28 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
             item.label = L10n.actualSize
             return item
 
+        case ToolbarID.fontFamily:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.isBordered = true
+            let btn = NSButton(
+                image: NSImage(systemSymbolName: "textformat", accessibilityDescription: L10n.readingFont) ?? NSImage(),
+                target: self,
+                action: #selector(toggleFontPicker(_:))
+            )
+            btn.bezelStyle = .texturedRounded
+            btn.imagePosition = .imageOnly
+            btn.isBordered = false
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                btn.widthAnchor.constraint(equalToConstant: 28),
+                btn.heightAnchor.constraint(equalToConstant: 28)
+            ])
+            toolbarFontButton = btn
+            toolbarFontItem = item
+            item.view = btn
+            item.label = L10n.readingFont
+            return item
+
         case ToolbarID.width:
             let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
             item.isBordered = true
@@ -1329,6 +1374,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
             systemSymbolName: editorVisible ? "pencil.circle.fill" : "pencil",
             accessibilityDescription: L10n.toggleEditor
         )
+        let currentFont = AppSettings.shared.fontFamily
+        let fontDisplay = FontCatalog.displayName(for: currentFont)
+        let fontDesc = "\(L10n.readingFont): \(fontDisplay)"
+        toolbarFontItem?.label = fontDesc
+        toolbarFontButton?.toolTip = fontDesc
         toolbarWidthItem?.menu = buildToolbarWidthMenu()
         toolbarThemeItem?.menu = buildToolbarThemeMenu()
         toolbarExportItem?.menu = buildToolbarExportMenu()
@@ -1365,6 +1415,18 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
     @objc private func toolbarSelectTheme(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         AppDelegate.shared?.applyThemeById(id)
+    }
+
+    @objc func showFontPicker(_ sender: Any?) {
+        toggleFontPicker(sender)
+    }
+
+    @objc private func toggleFontPicker(_ sender: Any?) {
+        if let btn = toolbarFontButton, btn.window != nil {
+            fontPicker.toggle(relativeTo: btn, theme: theme, selectedFamily: AppSettings.shared.fontFamily)
+        } else if let anchor = window?.contentView {
+            fontPicker.toggle(relativeTo: anchor, theme: theme, selectedFamily: AppSettings.shared.fontFamily)
+        }
     }
 
     @objc private func revealInFinder(_ sender: Any?) {

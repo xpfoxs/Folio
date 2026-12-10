@@ -31,6 +31,9 @@ final class AppSettings {
         static let windowFrame = "tinta.windowFrame"
         static let recentFiles = "tinta.recentFiles"
         static let readingWidth = "tinta.readingWidth"
+        static let fontFamily = "tinta.fontFamily"
+        static let recentFonts = "tinta.recentFonts"
+        static let favoriteFonts = "tinta.favoriteFonts"
     }
 
     private init() {}
@@ -118,5 +121,51 @@ final class AppSettings {
             return .compact
         }
         set { defaults.set(newValue.rawValue, forKey: Keys.readingWidth) }
+    }
+
+    var fontFamily: String {
+        get { defaults.string(forKey: Keys.fontFamily) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.fontFamily) }
+    }
+
+    var recentFonts: [String] {
+        get { defaults.stringArray(forKey: Keys.recentFonts) ?? [] }
+        set { defaults.set(newValue, forKey: Keys.recentFonts) }
+    }
+
+    var favoriteFonts: [String] {
+        get { defaults.stringArray(forKey: Keys.favoriteFonts) ?? [] }
+        set { defaults.set(newValue, forKey: Keys.favoriteFonts) }
+    }
+
+    func addRecentFont(_ family: String) {
+        let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var list = recentFonts.filter { $0 != trimmed }
+        list.insert(trimmed, at: 0)
+        if list.count > 6 {
+            list = Array(list.prefix(6))
+        }
+        recentFonts = list
+    }
+
+    func isFavoriteFont(_ family: String) -> Bool {
+        favoriteFonts.contains(family)
+    }
+
+    @discardableResult
+    func toggleFavoriteFont(_ family: String) -> Bool {
+        let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var list = favoriteFonts
+        if let idx = list.firstIndex(of: trimmed) {
+            list.remove(at: idx)
+            favoriteFonts = list
+            return false
+        } else {
+            list.insert(trimmed, at: 0)
+            favoriteFonts = list
+            return true
+        }
     }
 }

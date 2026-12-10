@@ -130,7 +130,7 @@ final class StartPageView: NSView {
         titleLbl.textColor = theme.inkStrong
         titleRow.addArrangedSubview(titleLbl)
 
-        let badge = PillLabel(text: "v0.2.0", bg: theme.surface, fg: theme.inkSoft, border: theme.surfaceEdge)
+        let badge = PillLabel(text: Self.currentAppVersionText(), bg: theme.surface, fg: theme.inkSoft, border: theme.surfaceEdge)
         titleRow.addArrangedSubview(badge)
         titleCol.addArrangedSubview(titleRow)
 
@@ -141,6 +141,24 @@ final class StartPageView: NSView {
 
         row.addArrangedSubview(titleCol)
         return row
+    }
+
+    private static func currentAppVersionText() -> String {
+        if let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+            let trimmed = bundleVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed.hasPrefix("v") ? trimmed : "v\(trimmed)"
+            }
+        }
+        let versionFile = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("VERSION")
+        if let raw = try? String(contentsOf: versionFile, encoding: .utf8) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed.hasPrefix("v") ? trimmed : "v\(trimmed)"
+            }
+        }
+        return "dev"
     }
 
     // MARK: - Quick Actions
