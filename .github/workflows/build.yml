@@ -95,6 +95,8 @@ jobs:
     needs: [resolve-version, build]
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'push' && github.ref_type == 'branch' &&
+       github.ref_name == github.event.repository.default_branch) ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch')
     runs-on: ubuntu-latest
@@ -118,16 +120,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
-            if [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" != "$GITHUB_SHA" ]]; then
-              echo "::error::The tag already points to a different commit. Use a new version or build the existing tag."
-              exit 1
-            fi
-            tag_options=(--verify-tag)
-          else
-            tag_options=(--target "$GITHUB_SHA")
-          fi
-
           (
             cd dist
             sha256sum Folio-macOS-arm64.zip Folio-macOS-x86_64.zip > SHA256SUMS.txt
@@ -135,8 +127,22 @@ jobs:
           assets=(dist/Folio-macOS-arm64.zip dist/Folio-macOS-x86_64.zip dist/SHA256SUMS.txt)
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG" &&
+               [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::notice::Release $RELEASE_TAG already exists on another commit; updating its assets with current build."
+            fi
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           else
+            if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+              if [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" != "$GITHUB_SHA" ]]; then
+                echo "::error::The tag already points to a different commit. Use a new version or build the existing tag."
+                exit 1
+              fi
+              tag_options=(--verify-tag)
+            else
+              tag_options=(--target "$GITHUB_SHA")
+            fi
+
             if [[ "$RELEASE_TAG" == *-* ]]; then
               tag_options+=(--prerelease)
             fi
